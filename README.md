@@ -1,0 +1,45 @@
+# PowerGrid Validation
+
+Check a balanced AC power-flow result against its original MATPOWER model and locate disagreements at a particular branch end. The repository contains the released metered pandapower solver, the PowerArena export reviewer, and a new command for comparing two metered solver reports.
+
+## Find a planted reporting error in under a minute
+
+From the repository root, use Python 3.10 or later. The export reviewer uses only the standard library.
+
+```sh
+python attribution/make-example.py demo
+python attribution/compare-export.py demo/results.zip demo/teaching.m reference altered-export
+```
+
+The example deliberately adds **2.5 MVAr** to the receiving end of the second parallel branch. In the JSON output, `peak.row` is `2`, `peak.side` is `to`, and `peak.right_export_residual` is approximately `2.5`. The voltage states are identical, so they explain none of that difference. To examine a PowerArena export of your own, supply its results ZIP, the original uploaded source file, and the two solver names from the archive.
+
+## Solve a case and compare two runs
+
+Use Python 3.12 and activate a new virtual environment. From the repository root:
+
+```sh
+python -m pip install -r solver/requirements.txt
+python solver/solve.py solver/example.json -o flat.json
+python solver/solve.py solver/example.json --source-start -o source-start.json
+python compare_solves.py solver/example.json flat.json source-start.json
+```
+
+The bundled two-bus case has a tap, a phase shift, and a transformer crossing two different voltage bases. Both initializations should yield an accepted solution. The solver records the two physical end readings, the orientation mapping, and the native shunt measurements. The comparison checks each report's declared input digest against the original bytes, validates directed source branch mappings, recalculates the source-equation verdict for each normalized solution, and decomposes the signed flow difference into the voltage-state contribution and each export's residual. The input digest identifies the claimed case and does not authenticate the producer.
+
+A comparison exits with code `0` when both source reviews accept, `2` when a complete review finds an inconsistency, and `3` when a source review or comparison is indeterminate. In a comparison report, `status: compared` means the branch-terminal calculation succeeded. Inspect `source_reviews` for the independent verdicts. This distinction matters when voltage states explain a branch-flow difference but an operating-point check still fails.
+
+## Scope and evidence
+
+The solver runs a static, balanced, fixed-topology Newton AC power flow with the basic local-PV control profile. The terminal reviewer requires sufficient input and an identifiable branch mapping. The tools can report indeterminate results on unsupported inputs and do not certify the safety of a grid operating plan.
+
+In the original study, ordinary conversion passed all tested source checks in **5 of 20 constructed cases**. The combined adapter passed in **20 of 20**. These are control cases constructed to exercise known conversion differences. The published native runs, uncertainty controls, and independent source reviews qualify those results. [Source validation release](https://github.com/SufianTA/PowerAgentBench/releases/tag/powergrid-source-validation-v1.0.0)
+
+Run the tests from the repository root in the solver environment:
+
+```sh
+python -m unittest discover -s tests -v
+python -m unittest discover -s attribution/gridwork-acpf/research/source_validation/decomposition -v
+python -m unittest discover -s attribution/gridwork-acpf/research/diagnostic_extension/arena_bridge -v
+```
+
+The checkout tests run public commands from a separate directory. They include a deliberate terminal-reading error, a mismatched source, and a recheck of a report whose stored verdict still says accepted. Source history, dependency credits, release checksums, and links to the original manuals are in [PROVENANCE.md](PROVENANCE.md).

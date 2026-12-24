@@ -1,0 +1,40 @@
+name: Validate standalone tools
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  public-cli:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install the metered solver's released dependencies
+        run: python -m pip install -r solver/requirements.txt
+      - name: Exercise both public tools and compare metered reports
+        run: python -m unittest discover -s tests -v
+      - name: Run the terminal and precision controls
+        run: python -m unittest discover -s attribution/gridwork-acpf/research/source_validation/decomposition -v
+      - name: Run the original source binding and export controls
+        run: python -m unittest discover -s attribution/gridwork-acpf/research/diagnostic_extension/arena_bridge -v
+  standard-library:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - name: Exercise the reviewer with Python's isolated import path and no site packages
+        run: |
+          python -I -S attribution/make-example.py demo
+          python -I -S attribution/compare-export.py demo/results.zip demo/teaching.m reference altered-export --output verification.json
+          python -I -S -c "import json; p=json.load(open('verification.json'))['peak']; assert (p['row'],p['side'],p['unit'])==(2,'to','MVAr') and abs(p['right_export_residual']-2.5)<1e-9"
