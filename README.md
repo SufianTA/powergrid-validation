@@ -28,6 +28,23 @@ The bundled two-bus case has a tap, a phase shift, and a transformer crossing tw
 
 A comparison exits with code `0` when both source reviews accept, `2` when a complete review finds an inconsistency, and `3` when a source review or comparison is indeterminate. In a comparison report, `status: compared` means the branch-terminal calculation succeeded. Inspect `source_reviews` for the independent verdicts. This distinction matters when voltage states explain a branch-flow difference but an operating-point check still fails.
 
+## Reproduce the IEEE 300-bus comparison
+
+With the solver environment active, run:
+
+```sh
+python studies/case300.py
+```
+
+The study downloads a pinned 1.3 MB archive, verifies its SHA-256 and the source case's SHA-256, and reviews the archived native MATPOWER state against the source. It then runs pandapower from flat and source-voltage starts and compares each run's 1,644 terminal readings against the archived reference (411 branches, two ends, MW and MVAr). The JSON summary gives separate maximum errors in MW and MVAr. The check fails if either source review fails or any terminal difference exceeds `1e-6` in its own unit. To reuse downloaded evidence offline, run `python studies/case300.py --archive native-receipts.tar.xz`. [Pinned study archive](https://github.com/SufianTA/PowerAgentBench/blob/83cedac26abc153ae4efec3c008e77c4a60df7ab/gridwork-acpf/research/source_validation/native/native-receipts.tar.xz)
+
+| Initialization | Largest absolute difference from archived MATPOWER (MW) | Largest absolute difference from archived MATPOWER (MVAr) |
+|---|---:|---:|
+| Flat | 1.27e-10 or less | 1.78e-10 or less |
+| Source voltage | 3.39e-11 or less | 4.13e-11 or less |
+
+These measurements come from the reproduction with the pinned dependencies. Last-place digits may vary by platform.
+
 ## Scope and evidence
 
 The solver runs a static, balanced, fixed-topology Newton AC power flow with the basic local-PV control profile. The terminal reviewer requires sufficient input and an identifiable branch mapping. The tools can report indeterminate results on unsupported inputs and do not certify the safety of a grid operating plan.

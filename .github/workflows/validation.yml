@@ -26,6 +26,8 @@ jobs:
         run: python -m unittest discover -s attribution/gridwork-acpf/research/source_validation/decomposition -v
       - name: Run the original source binding and export controls
         run: python -m unittest discover -s attribution/gridwork-acpf/research/diagnostic_extension/arena_bridge -v
+      - name: Compare two IEEE 300-bus solves against archived MATPOWER terminals
+        run: python studies/case300.py
   standard-library:
     runs-on: ubuntu-24.04
     steps:
