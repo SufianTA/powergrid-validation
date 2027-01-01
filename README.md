@@ -23,7 +23,7 @@ GridTerm writes one CSV row per branch end and unit. For the built-in example, e
 
 ```sh
 gridterm --csv --mw 0.01 --mvar 0.05 > readings.csv
-docker run --rm ghcr.io/sufianta/gridterm:0.4.1 --csv --mw 0.01 --mvar 0.05 > readings.csv
+docker run --rm ghcr.io/sufianta/gridterm:0.5.0 --csv --mw 0.01 --mvar 0.05 > readings.csv
 ```
 
 Keep `row`, `side` and `unit` together when joining readings. Two parallel branches can share both bus numbers. The three flags compare the absolute value of the reported difference (left minus right) and each export residual against the row threshold. A value exactly at the threshold gets a zero flag. Both exports can have the same error even if the difference is zero.
@@ -35,6 +35,8 @@ Use `--mw` and `--mvar` to set thresholds for text, CSV and the compact JSON sum
 Run `gridterm --summary-json --mw 0.01 --mvar 0.05` for a compact report. The teaching case has one flagged MVAr reading. Its gap and right residual both exceed the limit, so the two checks point to the same branch end. There are no flagged MW readings.
 
 In `gridterm.summary.v1`, each unit has a `flagged` count of distinct components, separate `flags` counts for each check and a `worst` row. The largest absolute gap or export residual determines the worst flagged row within each unit. Ties keep the first row. A unit with no flags has `worst: null`. The report includes the original source decisions even when custom thresholds hide every flag.
+
+Each unit also includes `worst_by_check`. Use `gap` to locate the largest disagreement between exports and `left` or `right` to locate each export’s largest residual. Each entry holds a full signed row or `null` if that check never exceeds its threshold. For example, if both exports are off by 8 MW at the same terminal, that row can lead the residual checks even with a zero gap. Ties keep the first row.
 
 The summary records the solver names in `left` and `right`. Use these fields to interpret the flags, since a JSON processor can sort the keys in `full_source_review`. For example, reversing the two inputs moves the teaching error from the right column to the left. The fields `source_sha256` and `archive_sha256` identify the original files without storing local paths.
 

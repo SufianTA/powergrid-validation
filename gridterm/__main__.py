@@ -54,19 +54,26 @@ def flags(row, limit):
 
 def summary(report, thresholds):
     """Count each component once even if several checks flag it."""
+    checks = ("gap", "left", "right")
     units = {
         unit: {"threshold": limit, "components": 0, "flagged": 0,
-               "flags": {"gap": 0, "left": 0, "right": 0}, "worst": None}
+               "flags": dict.fromkeys(checks, 0), "worst": None,
+               "worst_by_check": dict.fromkeys(checks)}
         for unit, limit in thresholds.items()
     }
     for row in report["component_rows"]:
         group = units[row["unit"]]
         group["components"] += 1
-        checks = flags(row, group["threshold"])
-        if any(checks):
+        hits = flags(row, group["threshold"])
+        if any(hits):
             group["flagged"] += 1
-            for key, hit in zip(("gap", "left", "right"), checks):
-                group["flags"][key] += hit
+            for key, measure, hit in zip(checks, MEASURES, hits):
+                if not hit:
+                    continue
+                group["flags"][key] += 1
+                previous = group["worst_by_check"][key]
+                if previous is None or abs(row[measure]) > abs(previous[measure]):
+                    group["worst_by_check"][key] = row
             if group["worst"] is None or magnitude(row) > magnitude(group["worst"]):
                 group["worst"] = row
     # JSON object order cannot tell consumers which solver the left flags refer to.

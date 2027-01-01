@@ -153,3 +153,29 @@ class GridTerm(unittest.TestCase):
                 self.assertEqual(abs(shown) > limit, abs(value) > limit)
                 self.assertEqual(shown > 0, value > 0)
         self.assertEqual(display(2.5, 1), "+2.500000")
+
+
+class PerCheckLocations(unittest.TestCase):
+    def test_each_check_finds_its_own_worst_branch(self):
+        from gridterm.__main__ import summary
+        rows = [
+            dict(unit="MW", row=1, reported_gap=9, left_export_residual=4, right_export_residual=-5),
+            dict(unit="MW", row=2, reported_gap=0, left_export_residual=-8, right_export_residual=-8),
+            dict(unit="MW", row=3, reported_gap=-2, left_export_residual=8, right_export_residual=10),
+        ]
+        report = {"component_rows": rows, "components": 3, "full_source_review": {}}
+        unit = summary(report, {"MW": 1})["units"]["MW"]
+        self.assertEqual(unit["worst"]["row"], 3)
+        self.assertEqual(unit["flagged"], 3)
+        peaks = unit["worst_by_check"]
+        self.assertEqual(peaks["gap"], rows[0])
+        self.assertEqual(peaks["left"], rows[1])  # first of two equal absolute errors
+        self.assertEqual(peaks["right"], rows[2])
+
+    def test_no_peak_at_or_below_limit(self):
+        from gridterm.__main__ import summary
+        row = dict(unit="MW", row=1, reported_gap=1, left_export_residual=-1, right_export_residual=-2)
+        report = {"component_rows": [row], "components": 1, "full_source_review": {}}
+        groups = summary(report, {"MW": 1, "MVAr": 1})["units"]
+        self.assertEqual(groups["MW"]["worst_by_check"], {"gap": None, "left": None, "right": row})
+        self.assertEqual(groups["MVAr"]["worst_by_check"], dict.fromkeys(("gap", "left", "right")))
