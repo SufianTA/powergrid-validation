@@ -19,16 +19,24 @@ The example deliberately adds **2.5 MVAr** to the receiving end of the second pa
 
 ## Compare the two exports in a spreadsheet
 
-GridTerm 0.2 writes one CSV row per branch end and unit. For the built-in example, either command produces 12 readings. Filter on `right_flag = 1` to find the single planted reporting error.
+GridTerm writes one CSV row per branch end and unit. For the built-in example, either command produces 12 readings. Filter on `right_flag = 1` to find the single planted reporting error.
 
 ```sh
 gridterm --csv --mw 0.01 --mvar 0.05 > readings.csv
-docker run --rm ghcr.io/sufianta/gridterm:0.2.0 --csv --mw 0.01 --mvar 0.05 > readings.csv
+docker run --rm ghcr.io/sufianta/gridterm:0.3.0 --csv --mw 0.01 --mvar 0.05 > readings.csv
 ```
 
 Keep `row`, `side` and `unit` together when joining readings. Two parallel branches can share both bus numbers. The three flags compare the absolute value of the reported difference (left minus right) and each export residual against the row threshold. A value exactly at the threshold gets a zero flag. Both exports can have the same error even if the difference is zero.
 
-Use `--mw` and `--mvar` to change the text and CSV thresholds. Each defaults to the reviewer's threshold. These settings control what gets flagged for inspection. The original source review still determines the exit code. CSV always includes every reading. Use `--json` alone for the full source review.
+Use `--mw` and `--mvar` to set thresholds for text, CSV and the compact JSON summary. Each defaults to the reviewer's threshold. These settings control what gets flagged for inspection. The original source review still determines the exit code. CSV always includes every reading. Use `--json` alone for the full source review.
+
+### Which reading should I inspect first?
+
+Run `gridterm --summary-json --mw 0.01 --mvar 0.05` for a compact report. The teaching case has one flagged MVAr reading. Its gap and right residual both exceed the limit, so the two checks point to the same branch end. There are no flagged MW readings.
+
+In `gridterm.summary.v1`, each unit has a `flagged` count of distinct components, separate `flags` counts for each check and a `worst` row. The largest absolute gap or export residual determines the worst flagged row within each unit. Ties keep the first row. A unit with no flags has `worst: null`. The report includes the original source decisions even when custom thresholds hide every flag.
+
+In the text report, tiny nonzero values that would round to zero now print in scientific notation. A zero threshold can reveal ordinary floating-point roundoff.
 
 ## Solve a case and compare two runs
 

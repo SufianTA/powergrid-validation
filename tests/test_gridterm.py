@@ -71,3 +71,39 @@ class GridTerm(unittest.TestCase):
         for args in (["--mw", "nan"], ["--mvar", "-1"], ["--mw", "inf"], ["--json", "--mw", "0"]):
             with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
                 main(args)
+
+    def test_small_residuals_do_not_print_as_zero(self):
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(main(["--mw", "0", "--mvar", "0"]), 0)
+        rows = [s for s in out.getvalue().splitlines() if s.startswith("Branch ")]
+        self.assertGreater(len(rows), 1)
+        for row in rows:
+            left, right = row.split("residuals L ")[1].split(" R ")
+            self.assertGreater(max(abs(float(left)), abs(float(right))), 0, row)
+
+    def test_summary_keeps_worst_location_and_counts_by_unit(self):
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(main(["--summary-json", "--mw", "0.01", "--mvar", "0.05"]), 0)
+        data = json.loads(out.getvalue())
+        self.assertEqual(data["components"], 12)
+        self.assertEqual(data["units"]["MW"]["flagged"], 0)
+        self.assertIsNone(data["units"]["MW"]["worst"])
+        reactive = data["units"]["MVAr"]
+        self.assertEqual(reactive["threshold"], 0.05)
+        self.assertEqual(reactive["components"], 6)
+        self.assertEqual(reactive["flagged"], 1)
+        self.assertEqual(reactive["flags"], {"gap": 1, "left": 0, "right": 1})
+        worst = reactive["worst"]
+        self.assertEqual((worst["row"], worst["side"], worst["to_bus"]), (2, "to", 7))
+        self.assertAlmostEqual(worst["right_export_residual"], 2.5)
+        self.assertEqual(data["full_source_review"]["altered-export"], "inconsistent")
+
+    def test_summary_counts_shared_error_once(self):
+        from gridterm.__main__ import summary
+        common = dict(unit="MW", reported_gap=0, left_export_residual=-2, right_export_residual=-2)
+        data = {"components": 2, "full_source_review": {}, "component_rows": [
+            dict(common, row=1), dict(common, row=2, left_export_residual=1, right_export_residual=1)]}
+        unit = summary(data, {"MW": 1})["units"]["MW"]
+        self.assertEqual(unit["flagged"], 1)
+        self.assertEqual(unit["flags"], {"gap": 0, "left": 1, "right": 1})
+        self.assertEqual(unit["worst"]["row"], 1)

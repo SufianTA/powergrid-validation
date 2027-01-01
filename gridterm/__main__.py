@@ -31,13 +31,46 @@ def compare(archive, source, left, right):
     return report
 
 
+MEASURES = ("reported_gap", "left_export_residual", "right_export_residual")
+
+
+def magnitude(row):
+    return max(abs(row[key]) for key in MEASURES)
+
+
+def display(value):
+    """Preserve the sign and scale of readings that would round to zero."""
+    fixed = f"{value:+.6f}"
+    return f"{value:+.6e}" if value and float(fixed) == 0 else fixed
+
+
+def flags(row, limit):
+    return tuple(int(abs(row[key]) > limit) for key in MEASURES)
+
+
+def summary(report, thresholds):
+    """Count each component once even if several checks flag it."""
+    units = {
+        unit: {"threshold": limit, "components": 0, "flagged": 0,
+               "flags": {"gap": 0, "left": 0, "right": 0}, "worst": None}
+        for unit, limit in thresholds.items()
+    }
+    for row in report["component_rows"]:
+        group = units[row["unit"]]
+        group["components"] += 1
+        checks = flags(row, group["threshold"])
+        if any(checks):
+            group["flagged"] += 1
+            for key, hit in zip(("gap", "left", "right"), checks):
+                group["flags"][key] += hit
+            if group["worst"] is None or magnitude(row) > magnitude(group["worst"]):
+                group["worst"] = row
+    return {"schema": "gridterm.summary.v1", "components": report["components"],
+            "full_source_review": report["full_source_review"], "units": units}
+
+
 def findings(report, tolerance, *, thresholds=None):
     """Rank large residuals even if both solvers made the same reporting error."""
-    def magnitude(row):
-        return max(abs(row[key]) for key in (
-            "reported_gap", "left_export_residual", "right_export_residual"
-        ))
-
     def flagged(row):
         limit = thresholds[row["unit"]] if thresholds is not None else tolerance
         return magnitude(row) > limit
@@ -54,9 +87,7 @@ def write_csv(report, thresholds, stream):
     writer.writerow((*fields, "threshold", "gap_flag", "left_flag", "right_flag"))
     for row in report["component_rows"]:
         limit = thresholds[row["unit"]]
-        flags = [int(abs(row[key]) > limit) for key in
-                 ("reported_gap", "left_export_residual", "right_export_residual")]
-        writer.writerow((*(row[key] for key in fields), limit, *flags))
+        writer.writerow((*(row[key] for key in fields), limit, *flags(row, limit)))
 
 
 def threshold(text):
@@ -72,13 +103,15 @@ def main(argv=None):
                         help="results.zip, original .m, left solver, right solver (omit for demo)")
     output = parser.add_mutually_exclusive_group()
     output.add_argument("--json", action="store_true", help="unchanged source review and all readings")
+    output.add_argument("--summary-json", action="store_true",
+                        help="flag counts and worst flagged component per unit")
     output.add_argument("--csv", action="store_true", help="every component with three independent flags")
     parser.add_argument("--mw", type=threshold, help="display threshold for real power")
     parser.add_argument("--mvar", type=threshold, help="display threshold for reactive power")
     parser.add_argument("--limit", type=int, default=10, help="maximum displayed rows")
     args = parser.parse_args(argv)
     if args.json and (args.mw is not None or args.mvar is not None):
-        parser.error("display thresholds apply only to text and CSV")
+        parser.error("use text, --csv or --summary-json with display thresholds")
     if len(args.inputs) not in (0, 4) or args.limit < 1:
         parser.error("pass zero or four inputs and a positive row limit")
     try:
@@ -100,6 +133,8 @@ def main(argv=None):
                   "MVAr": tolerance if args.mvar is None else args.mvar}
     if args.csv:
         write_csv(report, thresholds, sys.stdout)
+    elif args.summary_json:
+        print(json.dumps(summary(report, thresholds), indent=2, allow_nan=False))
     elif args.json:
         print(json.dumps(report, indent=2, allow_nan=False))
     else:
@@ -112,10 +147,10 @@ def main(argv=None):
         for r in rows[:args.limit]:
             bus = r[r["side"] + "_bus"]
             print(f"Branch {r['row']}, {r['side']} bus {bus} ({r['unit']})"
-                  f" | gap L-R {r['reported_gap']:+.6f}"
-                  f" | state {r['state_term']:+.6f}"
-                  f" | residuals L {r['left_export_residual']:+.6f}"
-                  f" R {r['right_export_residual']:+.6f}")
+                  f" | gap L-R {display(r['reported_gap'])}"
+                  f" | state {display(r['state_term'])}"
+                  f" | residuals L {display(r['left_export_residual'])}"
+                  f" R {display(r['right_export_residual'])}")
         if len(rows) > args.limit:
             print(f"{len(rows) - args.limit} more. Use --json for every reading.")
     accepted = all(value == "accepted" for value in report["full_source_review"].values())
