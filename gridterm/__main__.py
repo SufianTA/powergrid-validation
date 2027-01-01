@@ -123,6 +123,8 @@ def main(argv=None):
     parser.add_argument("--mw", type=threshold, help="display threshold for real power")
     parser.add_argument("--mvar", type=threshold, help="display threshold for reactive power")
     parser.add_argument("--limit", type=int, default=10, help="maximum displayed rows")
+    parser.add_argument("--fail-on-flags", action="store_true",
+                        help="also exit 1 if a gap or residual exceeds its threshold")
     args = parser.parse_args(argv)
     if args.json and (args.mw is not None or args.mvar is not None):
         parser.error("use text, --csv or --summary-json with display thresholds")
@@ -169,6 +171,10 @@ def main(argv=None):
                   f" R {display(r['right_export_residual'], limit)}")
         if len(rows) > args.limit:
             print(f"{len(rows) - args.limit} more. Use --json for every reading.")
+    if args.fail_on_flags and any(
+        magnitude(row) > thresholds[row["unit"]] for row in report["component_rows"]
+    ):
+        return 1
     accepted = all(value == "accepted" for value in report["full_source_review"].values())
     return 0 if accepted or not args.inputs else 1
 

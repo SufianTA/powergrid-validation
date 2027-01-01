@@ -23,12 +23,12 @@ GridTerm writes one CSV row per branch end and unit. For the built-in example, e
 
 ```sh
 gridterm --csv --mw 0.01 --mvar 0.05 > readings.csv
-docker run --rm ghcr.io/sufianta/gridterm:0.5.0 --csv --mw 0.01 --mvar 0.05 > readings.csv
+docker run --rm ghcr.io/sufianta/gridterm:0.6.0 --csv --mw 0.01 --mvar 0.05 > readings.csv
 ```
 
 Keep `row`, `side` and `unit` together when joining readings. Two parallel branches can share both bus numbers. The three flags compare the absolute value of the reported difference (left minus right) and each export residual against the row threshold. A value exactly at the threshold gets a zero flag. Both exports can have the same error even if the difference is zero.
 
-Use `--mw` and `--mvar` to set thresholds for text, CSV and the compact JSON summary. Each defaults to the reviewer's threshold. These settings control what gets flagged for inspection. The original source review still determines the exit code. CSV always includes every reading. Use `--json` alone for the full source review.
+Use `--mw` and `--mvar` to set thresholds for text, CSV and the compact JSON summary. Each defaults to the reviewer's threshold. These settings control what gets flagged for inspection. By default, the original source review determines the exit code for supplied files. CSV always includes every reading. Use `--json` alone for the full source review.
 
 ### Which reading should I inspect first?
 
@@ -41,6 +41,18 @@ Each unit also includes `worst_by_check`. Use `gap` to locate the largest disagr
 The summary records the solver names in `left` and `right`. Use these fields to interpret the flags, since a JSON processor can sort the keys in `full_source_review`. For example, reversing the two inputs moves the teaching error from the right column to the left. The fields `source_sha256` and `archive_sha256` identify the original files without storing local paths.
 
 In the text report, tiny nonzero values that would round to zero now print in scientific notation. A zero threshold can reveal ordinary floating-point roundoff. The text report preserves the threshold and adds digits when rounding a gap or residual would change which side of the limit it falls on. Try `gridterm --mvar 2.4999999` to see why the 2.5 MVAr reading is flagged.
+
+### Fail a CI check on a smaller discrepancy
+
+Use `--fail-on-flags` when a downstream job needs tighter tolerances than the original review. For example, to stop if any gap or export residual exceeds 0.00001 MVAr, keep the summary as a CI artifact and check the exit code.
+
+```sh
+gridterm results.zip teaching.m reference altered-export --mvar 0.00001 --summary-json --fail-on-flags > summary.json
+```
+
+The command writes the same report and exits 1 if any component exceeds its threshold, even when both exports were accepted. It checks every row regardless of `--limit`. A looser threshold cannot turn a rejected input into a success. An unavailable comparison still exits 2.
+
+To exercise both paths without files, run `gridterm --fail-on-flags` (exit 1 for the planted error) and `gridterm --fail-on-flags --mvar 5` (exit 0). The demo ignores the source rejection by design. Supplied files always enforce it.
 
 ## Solve a case and compare two runs
 

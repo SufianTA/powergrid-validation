@@ -67,6 +67,47 @@ class GridTerm(unittest.TestCase):
             self.assertEqual((result["gap_flag"], result["left_flag"], result["right_flag"]),
                              ("0", expected, expected))
 
+    def test_stricter_threshold_can_fail_an_accepted_pair_without_changing_output(self):
+        import zipfile
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "demo"
+            self.assertEqual(run("make-example.py", folder).returncode, 0)
+            archive = folder / "small.zip"
+            with zipfile.ZipFile(folder / "results.zip") as src, zipfile.ZipFile(archive, "w") as dst:
+                for name in src.namelist():
+                    data = src.read(name)
+                    if name == "altered-export/branch.csv":
+                        data = src.read("reference/branch.csv").replace(b"42-7-2,0,-2,0,-2", b"42-7-2,0,-2,0,-1.99995")
+                    dst.writestr(name, data)
+            args = [str(archive), str(folder / "teaching.m"), "reference", "altered-export",
+                    "--summary-json", "--mvar", "0.00001"]
+            with contextlib.redirect_stdout(io.StringIO()) as old:
+                self.assertEqual(main(args), 0)
+            report = json.loads(old.getvalue())
+            self.assertEqual(set(report["full_source_review"].values()), {"accepted"})
+            self.assertEqual(report["units"]["MVAr"]["flagged"], 1)
+            with contextlib.redirect_stdout(io.StringIO()) as new:
+                self.assertEqual(main(args + ["--fail-on-flags"]), 1)
+            self.assertEqual(json.loads(new.getvalue()), report)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(main(args[:-1] + ["0.001", "--fail-on-flags"]), 0)
+
+    def test_flag_exit_preserves_rejection_and_unavailable_comparison(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "demo"
+            self.assertEqual(run("make-example.py", folder).returncode, 0)
+            paths = [str(folder / "results.zip"), str(folder / "teaching.m")]
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(main(paths + ["reference", "altered-export", "--mvar", "5",
+                                               "--csv", "--fail-on-flags"]), 1)
+                self.assertEqual(main(paths + ["missing", "reference", "--fail-on-flags"]), 2)
+
+    def test_demo_can_exercise_a_failing_check(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            for output in [[], ["--csv"], ["--summary-json"], ["--json"]]:
+                self.assertEqual(main(output + ["--fail-on-flags"]), 1)
+            self.assertEqual(main(["--fail-on-flags", "--mvar", "5"]), 0)
+
     def test_invalid_thresholds(self):
         for args in (["--mw", "nan"], ["--mvar", "-1"], ["--mw", "inf"], ["--json", "--mw", "0"]):
             with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
