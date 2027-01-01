@@ -65,7 +65,10 @@ def summary(report, thresholds):
                 group["flags"][key] += hit
             if group["worst"] is None or magnitude(row) > magnitude(group["worst"]):
                 group["worst"] = row
-    return {"schema": "gridterm.summary.v1", "components": report["components"],
+    # JSON object order cannot tell consumers which solver the left flags refer to.
+    inputs = {key: report[key] for key in ("left", "right", "source_sha256", "archive_sha256")
+              if key in report}
+    return {"schema": "gridterm.summary.v1", **inputs, "components": report["components"],
             "full_source_review": report["full_source_review"], "units": units}
 
 
@@ -139,8 +142,9 @@ def main(argv=None):
         print(json.dumps(report, indent=2, allow_nan=False))
     else:
         print("Supplied exports" if args.inputs else "Teaching case (one planted error)")
-        for name, decision in report["full_source_review"].items():
-            print(f"{name!r}: {decision}")
+        for side, name in (("L", report["left"]), ("R", report["right"])):
+            decision = report["full_source_review"][name]
+            print(f"{side} {name!r}: {decision}")
         rows = findings(report, tolerance, thresholds=thresholds)
         print(f"{len(rows)} of {report['components']} components above "
               f"{thresholds['MW']:g} MW or {thresholds['MVAr']:g} MVAr")

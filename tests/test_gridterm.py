@@ -107,3 +107,32 @@ class GridTerm(unittest.TestCase):
         self.assertEqual(unit["flagged"], 1)
         self.assertEqual(unit["flags"], {"gap": 0, "left": 1, "right": 1})
         self.assertEqual(unit["worst"]["row"], 1)
+
+    def test_summary_identifies_inputs_after_key_sorting(self):
+        import hashlib
+
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "export"
+            self.assertEqual(run("make-example.py", folder).returncode, 0)
+            archive = folder / "results.zip"
+            source = folder / "teaching.m"
+            directions = [("reference", "altered-export", "right"),
+                          ("altered-export", "reference", "left")]
+            for left, right, side in directions:
+                with self.subTest(left=left), contextlib.redirect_stdout(io.StringIO()) as out:
+                    args = [str(archive), str(source), left, right, "--summary-json"]
+                    self.assertEqual(main(args), 1)
+                    data = json.loads(json.dumps(json.loads(out.getvalue()), sort_keys=True))
+                    self.assertEqual((data["left"], data["right"]), (left, right))
+                    flags = data["units"]["MVAr"]["flags"]
+                    self.assertEqual(flags[side], 1)
+                    self.assertEqual(data[side], "altered-export")
+                    for key, path in [("archive_sha256", archive), ("source_sha256", source)]:
+                        self.assertEqual(data[key], hashlib.sha256(path.read_bytes()).hexdigest())
+                    self.assertNotIn(str(folder), out.getvalue())
+
+    def test_text_labels_solver_directions(self):
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(main([]), 0)
+        self.assertIn("L 'reference': accepted", out.getvalue())
+        self.assertIn("R 'altered-export': inconsistent", out.getvalue())
