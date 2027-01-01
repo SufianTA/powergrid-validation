@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "gridterm"
-version = "0.6.0"
+version = "0.7.0"
 description = "Rank branch terminal discrepancies in a pair of PowerArena exports"
 requires-python = ">=3.10"
 readme = "README.md"

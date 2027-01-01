@@ -220,3 +220,53 @@ class PerCheckLocations(unittest.TestCase):
         groups = summary(report, {"MW": 1, "MVAr": 1})["units"]
         self.assertEqual(groups["MW"]["worst_by_check"], {"gap": None, "left": None, "right": row})
         self.assertEqual(groups["MVAr"]["worst_by_check"], dict.fromkeys(("gap", "left", "right")))
+
+
+class ExportPrecision(unittest.TestCase):
+    def report(self, args, expected=0):
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(main(args), expected)
+        return json.loads(out.getvalue())
+
+    def test_rounding_changes_lower_bound_without_hiding_raw_flags(self):
+        args = ["--summary-json", "--right-resolution", "0", "0", "0", "0.2"]
+        data = self.report(args)
+        self.assertEqual(set(data["precision"]), {"right"})
+        side = data["precision"]["right"]
+        self.assertEqual(side["resolutions"]["q_step_mvar"], 0.2)
+        q = side["units"]["MVAr"]
+        self.assertEqual((q["raw_above_threshold"], q["resolved_above_threshold"]), (1, 1))
+        peak = q["worst_resolved"]
+        self.assertAlmostEqual(peak["abs_residual_lower_bound"], 2.4)
+        self.assertEqual((peak["row"], peak["side"], peak["to_bus"]), (2, "to", 7))
+        self.assertIsNone(side["units"]["MW"]["worst_resolved"])
+        # 2.5 exceeds the display threshold, but its lower bound does not.
+        data = self.report(args + ["--mvar", "2.45", "--fail-on-flags"], 1)
+        self.assertEqual(data["units"]["MVAr"]["flagged"], 1)
+        q = data["precision"]["right"]["units"]["MVAr"]
+        self.assertEqual(q["threshold"], 2.45)
+        self.assertEqual((q["raw_above_threshold"], q["resolved_above_threshold"]), (1, 0))
+        self.assertIsNone(q["worst_resolved"])
+
+    def test_reverse_solver_order_and_keep_the_source_decision(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "example"
+            self.assertEqual(run("make-example.py", folder).returncode, 0)
+            args = [str(folder / "results.zip"), str(folder / "teaching.m"),
+                    "altered-export", "reference", "--left-resolution", "0", "0", "0", "5",
+                    "--right-resolution", "0", "0", "0", "0"]
+            result = self.report(args + ["--json"], 1)
+            self.assertEqual(result["full_source_review"]["altered-export"], "inconsistent")
+            self.assertEqual(result["precision"]["left"]["by_unit"]["MVAr"]["resolved_above_threshold"], 0)
+            self.assertEqual(len(result["precision"]["right"]["component_rows"]), 12)
+            compact = self.report(args + ["--summary-json"], 1)
+            self.assertEqual(compact["precision"]["left"]["units"]["MVAr"]["raw_above_threshold"], 1)
+            self.assertEqual(compact["precision"]["right"]["units"]["MVAr"]["raw_above_threshold"], 0)
+
+    def test_invalid_resolution_and_unsupported_output(self):
+        for args in ([], ["--csv"], ["--summary-json", "--mw", "0", "--left-resolution", "nan", "0", "0", "0"],
+                     ["--json", "--left-resolution", "0", "-1", "0", "0"]):
+            with self.subTest(args=args), contextlib.redirect_stderr(io.StringIO()), \
+                    self.assertRaises(SystemExit) as error:
+                main([*args, "--right-resolution", "0", "0", "0", "0"])
+            self.assertEqual(error.exception.code, 2)

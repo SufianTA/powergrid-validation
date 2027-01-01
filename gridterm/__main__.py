@@ -21,8 +21,12 @@ def run(script, *args):
     return subprocess.run(command, text=True, encoding="utf-8", capture_output=True)
 
 
-def compare(archive, source, left, right):
-    result = run("compare-export.py", archive, source, left, right, "--rows")
+def compare(archive, source, left, right, *, left_resolution=None, right_resolution=None):
+    options = []
+    for side, steps in (("left", left_resolution), ("right", right_resolution)):
+        if steps is not None:
+            options.extend([f"--{side}-resolution", *steps])
+    result = run("compare-export.py", archive, source, left, right, "--rows", *options)
     if result.returncode not in (0, 2) or not result.stdout:
         raise ValueError(result.stderr.strip() or "export review failed")
     report = json.loads(result.stdout)
@@ -52,6 +56,27 @@ def flags(row, limit):
     return tuple(int(abs(row[key]) > limit) for key in MEASURES)
 
 
+def precision_summary(review, thresholds):
+    """Apply the per-unit thresholds to the reviewer's unrounded lower bounds."""
+    units = {
+        unit: {"threshold": limit, "raw_above_threshold": 0,
+               "resolved_above_threshold": 0, "worst_resolved": None}
+        for unit, limit in thresholds.items()
+    }
+    for row in review["component_rows"]:
+        group = units[row["unit"]]
+        if abs(row["residual"]) > group["threshold"]:
+            group["raw_above_threshold"] += 1
+        lower = row["abs_residual_lower_bound"]
+        if lower > group["threshold"]:
+            group["resolved_above_threshold"] += 1
+            worst = group["worst_resolved"]
+            if worst is None or lower > worst["abs_residual_lower_bound"]:
+                # The raw classification uses the source tolerance, not this threshold.
+                group["worst_resolved"] = {k: v for k, v in row.items() if k != "classification"}
+    return {"resolutions": review["resolutions"], "units": units}
+
+
 def summary(report, thresholds):
     """Count each component once even if several checks flag it."""
     checks = ("gap", "left", "right")
@@ -79,6 +104,9 @@ def summary(report, thresholds):
     # JSON object order cannot tell consumers which solver the left flags refer to.
     inputs = {key: report[key] for key in ("left", "right", "source_sha256", "archive_sha256")
               if key in report}
+    if "precision" in report:
+        inputs["precision"] = {side: precision_summary(review, thresholds)
+                               for side, review in report["precision"].items()}
     return {"schema": "gridterm.summary.v1", **inputs, "components": report["components"],
             "full_source_review": report["full_source_review"], "units": units}
 
@@ -125,7 +153,14 @@ def main(argv=None):
     parser.add_argument("--limit", type=int, default=10, help="maximum displayed rows")
     parser.add_argument("--fail-on-flags", action="store_true",
                         help="also exit 1 if a gap or residual exceeds its threshold")
+    for side in ("left", "right"):
+        parser.add_argument(f"--{side}-resolution", nargs=4, type=threshold,
+                            metavar=("VM_PU", "VA_DEG", "P_MW", "Q_MVAR"),
+                            help=f"full rounding steps for the {side} export (JSON modes only)")
     args = parser.parse_args(argv)
+    resolutions = {"left_resolution": args.left_resolution, "right_resolution": args.right_resolution}
+    if any(resolutions.values()) and not (args.summary_json or args.json):
+        parser.error("use --summary-json or --json with rounding steps")
     if args.json and (args.mw is not None or args.mvar is not None):
         parser.error("use text, --csv or --summary-json with display thresholds")
     if len(args.inputs) not in (0, 4) or args.limit < 1:
@@ -133,14 +168,14 @@ def main(argv=None):
     try:
         with TemporaryDirectory() as tmp:
             if args.inputs:
-                report = compare(*args.inputs)
+                report = compare(*args.inputs, **resolutions)
             else:
                 directory = Path(tmp) / "demo"
                 setup = run("make-example.py", directory)
                 if setup.returncode:
                     raise ValueError(setup.stderr.strip())
                 report = compare(directory / "results.zip", directory / "teaching.m",
-                                 "reference", "altered-export")
+                                 "reference", "altered-export", **resolutions)
     except (ValueError, OSError) as exc:
         print(f"Comparison unavailable: {exc}", file=sys.stderr)
         return 2

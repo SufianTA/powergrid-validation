@@ -23,7 +23,7 @@ GridTerm writes one CSV row per branch end and unit. For the built-in example, e
 
 ```sh
 gridterm --csv --mw 0.01 --mvar 0.05 > readings.csv
-docker run --rm ghcr.io/sufianta/gridterm:0.6.0 --csv --mw 0.01 --mvar 0.05 > readings.csv
+docker run --rm ghcr.io/sufianta/gridterm:0.7.0 --csv --mw 0.01 --mvar 0.05 > readings.csv
 ```
 
 Keep `row`, `side` and `unit` together when joining readings. Two parallel branches can share both bus numbers. The three flags compare the absolute value of the reported difference (left minus right) and each export residual against the row threshold. A value exactly at the threshold gets a zero flag. Both exports can have the same error even if the difference is zero.
@@ -53,6 +53,18 @@ gridterm results.zip teaching.m reference altered-export --mvar 0.00001 --summar
 The command writes the same report and exits 1 if any component exceeds its threshold, even when both exports were accepted. It checks every row regardless of `--limit`. A looser threshold cannot turn a rejected input into a success. An unavailable comparison still exits 2.
 
 To exercise both paths without files, run `gridterm --fail-on-flags` (exit 1 for the planted error) and `gridterm --fail-on-flags --mvar 5` (exit 0). The demo ignores the source rejection by design. Supplied files always enforce it.
+
+## Could export rounding explain the residual?
+
+Use the rounding increments from the export specification for either solver or both. The four numbers are the **full steps** for voltage magnitude (pu), angle (degrees), active power (MW) and reactive power (MVAr). Zero treats that field as exact. Omit a solver's option to skip its precision check.
+
+```sh
+gridterm --summary-json --right-resolution 0 0 0 0.2 --mvar 2.45
+```
+
+In the teaching case the right export has a 2.5 MVAr error. A hypothetical rounding step of 0.2 MVAr leaves a lower bound of about 2.4 MVAr after allowing half a step and numerical error. Under `precision.right.units.MVAr`, the raw count above 2.45 is one and the resolved count is zero. Try a threshold of 2.0 to locate the remaining discrepancy in `worst_resolved`.
+
+A zero resolved count means the bounds cannot rule out rounding and tolerance for each individual reading. It does not establish that rounding caused the difference. The original flags, source decisions and exit codes stay unchanged. For every reading and the [rounding assumptions](attribution/PRECISION.md), use `--json` with the same resolution options and omit custom thresholds.
 
 ## Solve a case and compare two runs
 
