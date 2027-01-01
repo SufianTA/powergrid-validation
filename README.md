@@ -17,6 +17,19 @@ python attribution/compare-export.py demo/results.zip demo/teaching.m reference 
 
 The example deliberately adds **2.5 MVAr** to the receiving end of the second parallel branch. In the JSON output, `peak.row` is `2`, `peak.side` is `to`, and `peak.right_export_residual` is approximately `2.5`. The voltage states are identical, so they explain none of that difference. To examine a PowerArena export of your own, supply its results ZIP, the original uploaded source file, and the two solver names from the archive.
 
+## Compare the two exports in a spreadsheet
+
+GridTerm 0.2 writes one CSV row per branch end and unit. For the built-in example, either command produces 12 readings. Filter on `right_flag = 1` to find the single planted reporting error.
+
+```sh
+gridterm --csv --mw 0.01 --mvar 0.05 > readings.csv
+docker run --rm ghcr.io/sufianta/gridterm:0.2.0 --csv --mw 0.01 --mvar 0.05 > readings.csv
+```
+
+Keep `row`, `side` and `unit` together when joining readings. Two parallel branches can share both bus numbers. The three flags compare the absolute value of the reported difference (left minus right) and each export residual against the row threshold. A value exactly at the threshold gets a zero flag. Both exports can have the same error even if the difference is zero.
+
+Use `--mw` and `--mvar` to change the text and CSV thresholds. Each defaults to the reviewer's threshold. These settings control what gets flagged for inspection. The original source review still determines the exit code. CSV always includes every reading. Use `--json` alone for the full source review.
+
 ## Solve a case and compare two runs
 
 Use Python 3.12 and activate a new virtual environment. From the repository root:

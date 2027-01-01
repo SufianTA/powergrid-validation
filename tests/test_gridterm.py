@@ -1,11 +1,12 @@
 import contextlib
+import csv
 import io
 import json
 from pathlib import Path
 import tempfile
 import unittest
 
-from gridterm.__main__ import findings, main, run
+from gridterm.__main__ import findings, main, run, write_csv
 
 
 class GridTerm(unittest.TestCase):
@@ -34,3 +35,39 @@ class GridTerm(unittest.TestCase):
             return dict(reported_gap=0, left_export_residual=error, right_export_residual=error)
         rows = [row(1), row(-3), row(2)]
         self.assertEqual(findings({"component_rows": rows}, 1), [rows[1], rows[2]])
+
+    def test_csv_preserves_parallel_branches_and_residuals(self):
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(main(["--csv", "--limit", "1", "--mw", "0.01", "--mvar", "0.05"]), 0)
+        rows = list(csv.DictReader(io.StringIO(out.getvalue())))
+        self.assertEqual(len(rows), 12)
+        self.assertEqual(len({(r["row"], r["side"], r["unit"]) for r in rows}), 12)
+        self.assertEqual({(r["unit"], r["threshold"]) for r in rows}, {("MW", "0.01"), ("MVAr", "0.05")})
+        bad, = [r for r in rows if r["right_flag"] == "1"]
+        self.assertEqual((bad["row"], bad["side"], bad["to_bus"], bad["unit"]), ("2", "to", "7", "MVAr"))
+        self.assertEqual((bad["gap_flag"], bad["left_flag"]), ("1", "0"))
+
+    def test_threshold_does_not_override_source_decision(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "export"
+            self.assertEqual(run("make-example.py", folder).returncode, 0)
+            args = [str(folder / "results.zip"), str(folder / "teaching.m"),
+                    "reference", "altered-export", "--csv", "--mvar", "5"]
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(main(args), 1)
+            self.assertTrue(all(r["right_flag"] == "0" for r in csv.DictReader(io.StringIO(out.getvalue()))))
+
+    def test_equal_residuals_and_exact_limit(self):
+        row = dict(row=1, from_bus=1, to_bus=2, side="to", unit="MW", reported_gap=0,
+                   state_term=0, left_export_residual=1, right_export_residual=1, closure_error=0)
+        for threshold, expected in [(1, "0"), (0, "1")]:
+            out = io.StringIO()
+            write_csv({"component_rows": [row]}, {"MW": threshold}, out)
+            result = next(csv.DictReader(io.StringIO(out.getvalue())))
+            self.assertEqual((result["gap_flag"], result["left_flag"], result["right_flag"]),
+                             ("0", expected, expected))
+
+    def test_invalid_thresholds(self):
+        for args in (["--mw", "nan"], ["--mvar", "-1"], ["--mw", "inf"], ["--json", "--mw", "0"]):
+            with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+                main(args)
