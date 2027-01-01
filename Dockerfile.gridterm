@@ -1,0 +1,7 @@
+FROM python:3.12-alpine
+WORKDIR /app
+COPY attribution/ attribution/
+COPY gridterm/ gridterm/
+COPY LICENSE .
+USER 65534:65534
+ENTRYPOINT ["python", "-B", "-m", "gridterm"]

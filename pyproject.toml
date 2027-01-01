@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "gridterm"
+version = "0.1.0"
+description = "Rank branch terminal discrepancies in a pair of PowerArena exports"
+requires-python = ">=3.10"
+readme = "README.md"
+license = "MIT"
+
+[project.scripts]
+gridterm = "gridterm.__main__:main"
+
+[project.urls]
+Source = "https://github.com/SufianTA/powergrid-validation"
+
+[tool.setuptools]
+packages = ["gridterm"]
+
+[tool.setuptools.package-data]
+gridterm = ["reviewer/*.py", "reviewer/**/*.py", "reviewer/LICENSE"]

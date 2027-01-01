@@ -4,7 +4,11 @@ Check a balanced AC power-flow result against its original MATPOWER model and lo
 
 ## Find a planted reporting error in under a minute
 
-From the repository root, use Python 3.10 or later. The export reviewer uses only the standard library.
+From a checkout, run `python -m gridterm` with Python 3.10 or newer. It prints a ranked summary using only the standard library. The example changes one reading without changing the voltages. Look for **branch 2, to bus 7, +2.5 MVAr** in the right export.
+
+For a reusable command, install with `python -m pip install .` in a virtual environment. Use `gridterm results.zip teaching.m reference altered-export` on a saved case, or add `--json` for all terminal components. For supplied files the exit codes are 0 for two accepted exports, 1 for a completed review with a non-accepted export, and 2 for an unavailable comparison. The built-in demonstration exits successfully after a completed comparison. The ranked summary also catches coincident errors in both exports, which a direct subtraction can miss.
+
+To generate the demonstration files and see the underlying comparison separately, run these two commands.
 
 ```sh
 python attribution/make-example.py demo
