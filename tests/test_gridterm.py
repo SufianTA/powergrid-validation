@@ -270,3 +270,38 @@ class ExportPrecision(unittest.TestCase):
                     self.assertRaises(SystemExit) as error:
                 main([*args, "--right-resolution", "0", "0", "0", "0"])
             self.assertEqual(error.exception.code, 2)
+
+
+class ConflictingLimits(unittest.TestCase):
+    def assert_conflict(self, option, *argv):
+        with contextlib.redirect_stdout(io.StringIO()) as out, \
+                contextlib.redirect_stderr(io.StringIO()) as err:
+            with self.assertRaises(SystemExit) as result:
+                main(list(argv))
+        self.assertEqual(result.exception.code, 2)
+        self.assertIn(f"conflicting values for {option}", err.getvalue())
+        self.assertEqual(out.getvalue(), "")
+
+    def test_later_threshold_cannot_silence_a_ci_failure(self):
+        self.assert_conflict("--mvar", "--fail-on-flags", "--mvar", "0.05", "--mvar=5")
+
+    def test_conflicting_mw_limits_in_csv_mode(self):
+        self.assert_conflict("--mw", "--csv", "--mw=0", "--mw", "0.01")
+
+    def test_each_solver_has_one_rounding_model(self):
+        for side in ("left", "right"):
+            key = f"--{side}-resolution"
+            with self.subTest(side=side):
+                self.assert_conflict(key, "--summary-json", key, "0", "0", "0", "0",
+                                     key, "0", "0", "0", "10")
+
+    def test_equivalent_limits_and_independent_solvers(self):
+        args = ["--summary-json", "--fail-on-flags", "--mw", "0", "--mvar", "0.05",
+                "--mvar=5e-2", "--left-resolution", "0", "0", "0", "0",
+                "--right-resolution", "0", "0", "0", "0.2",
+                "--right-resolution", "0", "0", "0", "2e-1"]
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(main(args), 1)
+        data = json.loads(out.getvalue())
+        self.assertEqual(data["units"]["MVAr"]["threshold"], 0.05)
+        self.assertEqual(set(data["precision"]), {"left", "right"})

@@ -132,6 +132,16 @@ def write_csv(report, thresholds, stream):
         writer.writerow((*(row[key] for key in fields), limit, *flags(row, limit)))
 
 
+class ConsistentValue(argparse.Action):
+    """Reject conflicting limits from combined command-line arguments."""
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        previous = getattr(namespace, self.dest)
+        if previous is not None and previous != values:
+            parser.error(f"conflicting values for {self.option_strings[0]}")
+        setattr(namespace, self.dest, values)
+
+
 def threshold(text):
     value = float(text)
     if not math.isfinite(value) or value < 0:
@@ -148,13 +158,15 @@ def main(argv=None):
     output.add_argument("--summary-json", action="store_true",
                         help="flag counts and worst flagged component per unit")
     output.add_argument("--csv", action="store_true", help="every component with three independent flags")
-    parser.add_argument("--mw", type=threshold, help="display threshold for real power")
-    parser.add_argument("--mvar", type=threshold, help="display threshold for reactive power")
+    parser.add_argument("--mw", type=threshold, action=ConsistentValue,
+                        help="display threshold for real power")
+    parser.add_argument("--mvar", type=threshold, action=ConsistentValue,
+                        help="display threshold for reactive power")
     parser.add_argument("--limit", type=int, default=10, help="maximum displayed rows")
     parser.add_argument("--fail-on-flags", action="store_true",
                         help="also exit 1 if a gap or residual exceeds its threshold")
     for side in ("left", "right"):
-        parser.add_argument(f"--{side}-resolution", nargs=4, type=threshold,
+        parser.add_argument(f"--{side}-resolution", nargs=4, type=threshold, action=ConsistentValue,
                             metavar=("VM_PU", "VA_DEG", "P_MW", "Q_MVAR"),
                             help=f"full rounding steps for the {side} export (JSON modes only)")
     args = parser.parse_args(argv)

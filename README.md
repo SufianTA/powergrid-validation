@@ -23,7 +23,7 @@ GridTerm writes one CSV row per branch end and unit. For the built-in example, e
 
 ```sh
 gridterm --csv --mw 0.01 --mvar 0.05 > readings.csv
-docker run --rm ghcr.io/sufianta/gridterm:0.7.0 --csv --mw 0.01 --mvar 0.05 > readings.csv
+docker run --rm ghcr.io/sufianta/gridterm:0.8.0 --csv --mw 0.01 --mvar 0.05 > readings.csv
 ```
 
 Keep `row`, `side` and `unit` together when joining readings. Two parallel branches can share both bus numbers. The three flags compare the absolute value of the reported difference (left minus right) and each export residual against the row threshold. A value exactly at the threshold gets a zero flag. Both exports can have the same error even if the difference is zero.
@@ -53,6 +53,8 @@ gridterm results.zip teaching.m reference altered-export --mvar 0.00001 --summar
 The command writes the same report and exits 1 if any component exceeds its threshold, even when both exports were accepted. It checks every row regardless of `--limit`. A looser threshold cannot turn a rejected input into a success. An unavailable comparison still exits 2.
 
 To exercise both paths without files, run `gridterm --fail-on-flags` (exit 1 for the planted error) and `gridterm --fail-on-flags --mvar 5` (exit 0). The demo ignores the source rejection by design. Supplied files always enforce it.
+
+When combining CI defaults with extra arguments, set each unit threshold and each solver's rounding steps consistently. For example, `--mvar 0.05 --mvar 5` exits 2 before reading inputs. Earlier versions used the last value, which could silently hide a failure. Equivalent values such as `--mvar 0.05 --mvar 5e-2` are accepted.
 
 ## Could export rounding explain the residual?
 
