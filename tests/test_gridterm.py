@@ -136,3 +136,20 @@ class GridTerm(unittest.TestCase):
             self.assertEqual(main([]), 0)
         self.assertIn("L 'reference': accepted", out.getvalue())
         self.assertIn("R 'altered-export': inconsistent", out.getvalue())
+
+    def test_text_preserves_the_threshold_that_triggered_the_flag(self):
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(main(["--mvar", "2.4999999"]), 0)
+        self.assertIn("1 of 12 components above 0.001 MW or 2.4999999 MVAr", out.getvalue())
+
+    def test_text_rounding_preserves_strict_comparison_in_both_directions(self):
+        from gridterm.__main__ import display
+
+        cases = [(2.5000001, 2.5), (-2.5000001, 2.5),
+                 (2.4999999, 2.4999999), (1.00000001e-10, 1e-10)]
+        for value, limit in cases:
+            with self.subTest(value=value):
+                shown = float(display(value, limit))
+                self.assertEqual(abs(shown) > limit, abs(value) > limit)
+                self.assertEqual(shown > 0, value > 0)
+        self.assertEqual(display(2.5, 1), "+2.500000")

@@ -23,7 +23,7 @@ GridTerm writes one CSV row per branch end and unit. For the built-in example, e
 
 ```sh
 gridterm --csv --mw 0.01 --mvar 0.05 > readings.csv
-docker run --rm ghcr.io/sufianta/gridterm:0.4.0 --csv --mw 0.01 --mvar 0.05 > readings.csv
+docker run --rm ghcr.io/sufianta/gridterm:0.4.1 --csv --mw 0.01 --mvar 0.05 > readings.csv
 ```
 
 Keep `row`, `side` and `unit` together when joining readings. Two parallel branches can share both bus numbers. The three flags compare the absolute value of the reported difference (left minus right) and each export residual against the row threshold. A value exactly at the threshold gets a zero flag. Both exports can have the same error even if the difference is zero.
@@ -38,7 +38,7 @@ In `gridterm.summary.v1`, each unit has a `flagged` count of distinct components
 
 The summary records the solver names in `left` and `right`. Use these fields to interpret the flags, since a JSON processor can sort the keys in `full_source_review`. For example, reversing the two inputs moves the teaching error from the right column to the left. The fields `source_sha256` and `archive_sha256` identify the original files without storing local paths.
 
-In the text report, tiny nonzero values that would round to zero now print in scientific notation. A zero threshold can reveal ordinary floating-point roundoff.
+In the text report, tiny nonzero values that would round to zero now print in scientific notation. A zero threshold can reveal ordinary floating-point roundoff. The text report preserves the threshold and adds digits when rounding a gap or residual would change which side of the limit it falls on. Try `gridterm --mvar 2.4999999` to see why the 2.5 MVAr reading is flagged.
 
 ## Solve a case and compare two runs
 

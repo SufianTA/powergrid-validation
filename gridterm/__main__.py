@@ -38,10 +38,14 @@ def magnitude(row):
     return max(abs(row[key]) for key in MEASURES)
 
 
-def display(value):
+def display(value, limit=None):
     """Preserve the sign and scale of readings that would round to zero."""
     fixed = f"{value:+.6f}"
-    return f"{value:+.6e}" if value and float(fixed) == 0 else fixed
+    shown = f"{value:+.6e}" if value and float(fixed) == 0 else fixed
+    # A flagged reading must still exceed the printed threshold after rounding.
+    if limit is not None and (abs(float(shown)) > limit) != (abs(value) > limit):
+        return f"{value:+}"
+    return shown
 
 
 def flags(row, limit):
@@ -147,14 +151,15 @@ def main(argv=None):
             print(f"{side} {name!r}: {decision}")
         rows = findings(report, tolerance, thresholds=thresholds)
         print(f"{len(rows)} of {report['components']} components above "
-              f"{thresholds['MW']:g} MW or {thresholds['MVAr']:g} MVAr")
+              f"{thresholds['MW']} MW or {thresholds['MVAr']} MVAr")
         for r in rows[:args.limit]:
+            limit = thresholds[r["unit"]]
             bus = r[r["side"] + "_bus"]
             print(f"Branch {r['row']}, {r['side']} bus {bus} ({r['unit']})"
-                  f" | gap L-R {display(r['reported_gap'])}"
+                  f" | gap L-R {display(r['reported_gap'], limit)}"
                   f" | state {display(r['state_term'])}"
-                  f" | residuals L {display(r['left_export_residual'])}"
-                  f" R {display(r['right_export_residual'])}")
+                  f" | residuals L {display(r['left_export_residual'], limit)}"
+                  f" R {display(r['right_export_residual'], limit)}")
         if len(rows) > args.limit:
             print(f"{len(rows) - args.limit} more. Use --json for every reading.")
     accepted = all(value == "accepted" for value in report["full_source_review"].values())
