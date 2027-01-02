@@ -8,6 +8,8 @@ From a checkout, run `python -m gridterm` with Python 3.10 or newer. It prints a
 
 For a reusable command, install with `python -m pip install .` in a virtual environment. Use `gridterm results.zip teaching.m reference altered-export` on a saved case, or add `--json` for all terminal components. For supplied files the exit codes are 0 for two accepted exports, 1 for a completed review with a non-accepted export, and 2 for an unavailable comparison. The built-in demonstration exits successfully after a completed comparison. The ranked summary also catches coincident errors in both exports, which a direct subtraction can miss.
 
+If a solver name or path starts with a dash, put options first and separate the four inputs with `--`. For example, `gridterm --summary-json -- results.zip teaching.m --rows reference` compares the solver named `--rows` with `reference`.
+
 GridTerm checks CSV quoting in both solvers’ bus, generator and branch files before printing a comparison. An unfinished quote or text after a closing quote can otherwise turn a malformed field like `"-"2` into a plausible reading of `-2`. GridTerm exits with code 2 and identifies the file and line. The original reviewer in `attribution/` is unchanged.
 
 To generate the demonstration files and see the underlying comparison separately, run these two commands.
@@ -25,7 +27,7 @@ GridTerm writes one CSV row per branch end and unit. For the built-in example, e
 
 ```sh
 gridterm --csv --mw 0.01 --mvar 0.05 > readings.csv
-docker run --rm ghcr.io/sufianta/gridterm:0.8.1 --csv --mw 0.01 --mvar 0.05 > readings.csv
+docker run --rm ghcr.io/sufianta/gridterm:0.8.2 --csv --mw 0.01 --mvar 0.05 > readings.csv
 ```
 
 Keep `row`, `side` and `unit` together when joining readings. Two parallel branches can share both bus numbers. The three flags compare the absolute value of the reported difference (left minus right) and each export residual against the row threshold. A value exactly at the threshold gets a zero flag. Both exports can have the same error even if the difference is zero.

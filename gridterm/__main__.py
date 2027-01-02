@@ -54,7 +54,7 @@ def compare(archive, source, left, right, *, left_resolution=None, right_resolut
     for side, steps in (("left", left_resolution), ("right", right_resolution)):
         if steps is not None:
             options.extend([f"--{side}-resolution", *steps])
-    result = run("compare-export.py", archive, source, left, right, "--rows", *options)
+    result = run("compare-export.py", "--rows", *options, "--", archive, source, left, right)
     if result.returncode not in (0, 2) or not result.stdout:
         raise ValueError(result.stderr.strip() or "export review failed")
     report = json.loads(result.stdout)

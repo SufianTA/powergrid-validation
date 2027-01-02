@@ -31,6 +31,31 @@ class GridTerm(unittest.TestCase):
             with contextlib.redirect_stderr(io.StringIO()):
                 self.assertEqual(main(args[:2] + ["missing", "reference"]), 2)
 
+    def test_option_separator_keeps_solver_labels_positional(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "demo"
+            self.assertEqual(run("make-example.py", folder).returncode, 0)
+            archive = folder / "renamed.zip"
+            with zipfile.ZipFile(folder / "results.zip") as src, zipfile.ZipFile(archive, "w") as dst:
+                for name in src.namelist():
+                    data = src.read(name)
+                    if name.endswith(".json"):
+                        data = data.replace(b'"reference"', b'"--rows"')
+                    dst.writestr(name.replace("reference/", "--rows/"), data)
+
+            args = ["--summary-json", "--", str(archive), str(folder / "teaching.m")]
+            for side, pair in (("left", ["--rows", "altered-export"]),
+                               ("right", ["altered-export", "--rows"])):
+                with self.subTest(side=side):
+                    out, err = io.StringIO(), io.StringIO()
+                    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                        result = main(args + pair)
+                    self.assertEqual(result, 1, err.getvalue())
+                    report = json.loads(out.getvalue())
+                    self.assertEqual(report[side], "--rows")
+                    self.assertEqual(report["full_source_review"]["--rows"], "accepted")
+                    self.assertEqual(report["components"], 12)
+
     def test_quote_check_rejects_a_different_archive(self):
         from gridterm.__main__ import check_csv_quotes
 
