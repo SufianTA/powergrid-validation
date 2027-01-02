@@ -112,7 +112,8 @@ def summary(report, thresholds):
     units = {
         unit: {"threshold": limit, "components": 0, "flagged": 0,
                "flags": dict.fromkeys(checks, 0), "worst": None,
-               "worst_by_check": dict.fromkeys(checks)}
+               "worst_by_check": dict.fromkeys(checks),
+               "agreement_with_residuals": {"count": 0, "worst": None}}
         for unit, limit in thresholds.items()
     }
     for row in report["component_rows"]:
@@ -121,6 +122,11 @@ def summary(report, thresholds):
         hits = flags(row, group["threshold"])
         if any(hits):
             group["flagged"] += 1
+            if hits == (0, 1, 1):  # Only the two residuals exceed the limit.
+                shared = group["agreement_with_residuals"]
+                shared["count"] += 1
+                if shared["worst"] is None or magnitude(row) > magnitude(shared["worst"]):
+                    shared["worst"] = row
             for key, measure, hit in zip(checks, MEASURES, hits):
                 if not hit:
                     continue

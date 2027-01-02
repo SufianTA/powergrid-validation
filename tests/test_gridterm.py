@@ -216,6 +216,50 @@ class GridTerm(unittest.TestCase):
         self.assertEqual(unit["flags"], {"gap": 0, "left": 1, "right": 1})
         self.assertEqual(unit["worst"]["row"], 1)
 
+    def test_agreeing_exports_with_residuals_below_other_peaks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "export"
+            self.assertEqual(run("make-example.py", folder).returncode, 0)
+            archive = folder / "shared.zip"
+            with zipfile.ZipFile(folder / "results.zip") as src, zipfile.ZipFile(archive, "w") as dst:
+                for name in src.namelist():
+                    data = src.read(name)
+                    if name.endswith("/branch.csv"):
+                        # Both agree on +1 MVAr of error. The other branch has
+                        # larger residuals of opposite sign and a larger gap.
+                        data = data.replace(b"42-7,0,-1,0,-1", b"42-7,0,-1,0,0")
+                        data = data.replace(b"42-7-2,0,-2,0,-2", b"42-7-2,0,-2,0,-5")
+                    dst.writestr(name, data)
+            for pair in (["reference", "altered-export"], ["altered-export", "reference"]):
+                args = [str(archive), str(folder / "teaching.m"), *pair, "--summary-json"]
+                with contextlib.redirect_stdout(io.StringIO()) as out:
+                    self.assertEqual(main(args), 1)
+                units = json.loads(out.getvalue())["units"]
+                group = units["MVAr"]
+                self.assertEqual(group["flagged"], 2)
+                self.assertEqual({r["row"] for r in group["worst_by_check"].values()}, {2})
+                shared = group["agreement_with_residuals"]
+                self.assertEqual(shared["count"], 1)
+                row = shared["worst"]
+                self.assertEqual((row["row"], row["side"], row["reported_gap"]), (1, "to", 0))
+                self.assertAlmostEqual(row["left_export_residual"], 1)
+                self.assertAlmostEqual(row["right_export_residual"], 1)
+                self.assertEqual(units["MW"]["agreement_with_residuals"], {"count": 0, "worst": None})
+
+    def test_agreement_limits_and_ties(self):
+        from gridterm.__main__ import summary
+
+        def component(i, gap, left, right):
+            return dict(row=i, unit="MW", reported_gap=gap,
+                        left_export_residual=left, right_export_residual=right)
+
+        rows = [component(1, 0, 2, 2), component(2, 1, -4, -5),
+                component(3, 0, 5, 5), component(4, 2, 10, 8),
+                component(5, 0, -1, -1), component(6, 1, 2, 1)]
+        report = {"components": len(rows), "component_rows": rows, "full_source_review": {}}
+        unit = summary(report, {"MW": 1})["units"]["MW"]
+        self.assertEqual(unit["agreement_with_residuals"], {"count": 3, "worst": rows[1]})
+
     def test_summary_identifies_inputs_after_key_sorting(self):
         import hashlib
 
