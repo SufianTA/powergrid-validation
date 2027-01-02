@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+import zipfile
 
 from gridterm.__main__ import findings, main, run, write_csv
 
@@ -29,6 +30,48 @@ class GridTerm(unittest.TestCase):
             self.assertEqual(len(data["component_rows"]), 12)
             with contextlib.redirect_stderr(io.StringIO()):
                 self.assertEqual(main(args[:2] + ["missing", "reference"]), 2)
+
+    def test_quote_check_rejects_a_different_archive(self):
+        from gridterm.__main__ import check_csv_quotes
+
+        with tempfile.TemporaryDirectory() as tmp:
+            archive = Path(tmp) / "results.zip"
+            archive.write_bytes(b"replacement")
+            with self.assertRaisesRegex(ValueError, "archive changed"):
+                check_csv_quotes(archive, {"archive_sha256": "0" * 64})
+
+    def test_malformed_quotes_cannot_pass_as_numeric_readings(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "demo"
+            self.assertEqual(run("make-example.py", folder).returncode, 0)
+            archive = folder / "pair.zip"
+            args = [str(archive), str(folder / "teaching.m"), "reference", "altered-export",
+                    "--summary-json", "--fail-on-flags"]
+            # Start with two identical accepted exports. Change only the final field.
+            for member, field, expected in (
+                ("altered-export/branch.csv", b'"-1', 2),
+                ("reference/bus.csv", b'"0".0', 2),
+                ("altered-export/gen.csv", b'"-"2', 2),
+                ("reference/branch.csv", b'"-1"', 0),
+                ("reference/bus.csv", b'"0"', 0),
+                ("altered-export/gen.csv", b'"-2"', 0),
+            ):
+                with self.subTest(member=member, field=field):
+                    with zipfile.ZipFile(folder / "results.zip") as src, zipfile.ZipFile(archive, "w") as dst:
+                        for name in src.namelist():
+                            original = "reference/branch.csv" if name == "altered-export/branch.csv" else name
+                            data = src.read(original)
+                            if name == member:
+                                data = data.rsplit(b",", 1)[0] + b"," + field + b"\r\n"
+                            dst.writestr(name, data)
+                    out, err = io.StringIO(), io.StringIO()
+                    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                        self.assertEqual(main(args), expected)
+                    if expected == 2:
+                        self.assertEqual(out.getvalue(), "")
+                        self.assertIn(member, err.getvalue())
+                    else:
+                        self.assertEqual(set(json.loads(out.getvalue())["full_source_review"].values()), {"accepted"})
 
     def test_shared_error_not_masked_by_zero_gap(self):
         def row(error):
@@ -68,7 +111,6 @@ class GridTerm(unittest.TestCase):
                              ("0", expected, expected))
 
     def test_stricter_threshold_can_fail_an_accepted_pair_without_changing_output(self):
-        import zipfile
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp) / "demo"
             self.assertEqual(run("make-example.py", folder).returncode, 0)

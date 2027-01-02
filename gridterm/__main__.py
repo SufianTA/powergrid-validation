@@ -2,12 +2,15 @@
 
 import argparse
 import csv
-import math
+import hashlib
+import io
 import json
+import math
 from pathlib import Path
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from zipfile import BadZipFile, ZipFile
 
 
 REVIEWER = Path(__file__).resolve().parent / "reviewer"
@@ -21,6 +24,31 @@ def run(script, *args):
     return subprocess.run(command, text=True, encoding="utf-8", capture_output=True)
 
 
+def check_csv_quotes(archive, report):
+    """Reject malformed quotes the pinned reader can silently fold into a number."""
+    with Path(archive).open("rb") as stream:
+        digest = hashlib.sha256()
+        while block := stream.read(1024 * 1024):
+            digest.update(block)
+        if digest.hexdigest() != report["archive_sha256"]:
+            raise ValueError("archive changed during comparison")
+        stream.seek(0)
+        with ZipFile(stream) as result:
+            for solver in (report["left"], report["right"]):
+                for table in ("bus", "gen", "branch"):
+                    member = f"{solver}/{table}.csv"
+                    with (
+                        result.open(member) as raw,
+                        io.TextIOWrapper(raw, encoding="utf-8-sig", newline="") as data,
+                    ):
+                        rows = csv.reader(data, strict=True)
+                        try:
+                            for _ in rows:
+                                pass
+                        except csv.Error as exc:
+                            raise ValueError(f"invalid CSV in {member} near line {rows.line_num}: {exc}") from exc
+
+
 def compare(archive, source, left, right, *, left_resolution=None, right_resolution=None):
     options = []
     for side, steps in (("left", left_resolution), ("right", right_resolution)):
@@ -32,6 +60,7 @@ def compare(archive, source, left, right, *, left_resolution=None, right_resolut
     report = json.loads(result.stdout)
     if report["status"] != "compared":
         raise ValueError(report.get("reason", "comparison unavailable"))
+    check_csv_quotes(archive, report)
     return report
 
 
@@ -188,7 +217,7 @@ def main(argv=None):
                     raise ValueError(setup.stderr.strip())
                 report = compare(directory / "results.zip", directory / "teaching.m",
                                  "reference", "altered-export", **resolutions)
-    except (ValueError, OSError) as exc:
+    except (ValueError, OSError, BadZipFile) as exc:
         print(f"Comparison unavailable: {exc}", file=sys.stderr)
         return 2
     tolerance = report["threshold_MW_or_MVAr"]
